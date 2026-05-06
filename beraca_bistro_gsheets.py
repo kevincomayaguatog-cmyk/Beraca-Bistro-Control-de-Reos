@@ -93,18 +93,26 @@ def obtener_sheet():
                 ws.update("A1", [["data", "[]"]])
     return sh
 
+DEFAULTS = {"reos": {}, "contador": {}, "historico": [], "recibos": []}
+
 def _leer_hoja(nombre):
     """Lee el JSON almacenado en la celda B1 de la hoja indicada."""
     try:
         sh  = obtener_sheet()
         ws  = sh.worksheet(HOJAS[nombre])
         val = ws.acell("B1").value
-        if not val:
-            return {} if nombre in ("reos", "contador") else []
-        return json.loads(val)
+        if not val or val.strip() in ("", "null"):
+            return DEFAULTS[nombre].copy()
+        parsed = json.loads(val)
+        # Validar tipo esperado
+        if nombre in ("reos", "contador") and not isinstance(parsed, dict):
+            return DEFAULTS[nombre].copy()
+        if nombre in ("historico", "recibos") and not isinstance(parsed, list):
+            return DEFAULTS[nombre].copy()
+        return parsed
     except Exception as e:
-        st.error(f"Error leyendo '{nombre}' de Google Sheets: {e}")
-        return {} if nombre in ("reos", "contador") else []
+        st.warning(f"No se pudo leer '{nombre}' — usando datos vacíos. ({e})")
+        return DEFAULTS[nombre].copy()
 
 def _escribir_hoja(nombre, data):
     """Serializa data como JSON y lo guarda en B1 de la hoja."""
@@ -125,13 +133,17 @@ def _save():
 # ═══════════════════════════════════════════════════════
 if "datos_cargados" not in st.session_state:
     with st.spinner("Conectando con Google Sheets…"):
-        st.session_state.reos      = _leer_hoja("reos")
-        st.session_state.historico = _leer_hoja("historico")
-        st.session_state.recibos   = _leer_hoja("recibos")
-        st.session_state.contador  = _leer_hoja("contador")
-        # Asegurar estructura mínima del contador
-        if not isinstance(st.session_state.contador, dict):
-            st.session_state.contador = {"reos": 0, "recibos": 0}
+        _r = _leer_hoja("reos")
+        _h = _leer_hoja("historico")
+        _rb = _leer_hoja("recibos")
+        _c = _leer_hoja("contador")
+
+        # Garantizar tipos correctos aunque Sheets devuelva algo inesperado
+        st.session_state.reos      = _r  if isinstance(_r,  dict) else {}
+        st.session_state.historico = _h  if isinstance(_h,  list) else []
+        st.session_state.recibos   = _rb if isinstance(_rb, list) else []
+        st.session_state.contador  = _c  if isinstance(_c,  dict) else {}
+
         st.session_state.contador.setdefault("reos", 0)
         st.session_state.contador.setdefault("recibos", 0)
         st.session_state.datos_cargados = True
